@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Baby Tracker</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const SUPABASE_URL = 'https://gstddmycpyypczpcbzmd.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdzdGRkbXljcHl5cGN6cGNiem1kIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkyMzIwNTQsImV4cCI6MjA3NDgwODA1NH0.B3zJCmrhTxOsWvDmgM7VLrCBWIqGGWBWksVOuRXgjAk';
+
+        function BabyPoopTracker() {
+            const [entries, setEntries] = useState([]);
+            const [showLog, setShowLog] = useState(false);
+            const [loading, setLoading] = useState(true);
+            const [saving, setSaving] = useState(false);
+
+            const fetchEntries = async () => {
+                setLoading(true);
+                try {
+                    const response = await fetch(`${SUPABASE_URL}/rest/v1/baby_tracker_entries?select=*&order=timestamp.desc`, {
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    });
+                    const data = await response.json();
+                    setEntries(data);
+                } catch (error) {
+                    console.error('Error fetching entries:', error);
+                    alert('Error loading data. Please refresh the page.');
+                }
+                setLoading(false);
+            };
+
+            useEffect(() => {
+                fetchEntries();
+            }, []);
+
+            const addEntry = async (type) => {
+                setSaving(true);
+                const newEntry = {
+                    id: Date.now(),
+                    type,
+                    timestamp: new Date().toISOString(),
+                };
+
+                try {
+                    const response = await fetch(`${SUPABASE_URL}/rest/v1/baby_tracker_entries`, {
+                        method: 'POST',
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                            'Content-Type': 'application/json',
+                            'Prefer': 'return=representation'
+                        },
+                        body: JSON.stringify(newEntry)
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        setEntries([data[0], ...entries]);
+                    } else {
+                        const errorText = await response.text();
+                        console.error('Error response:', errorText);
+                        alert(`Error saving entry: ${response.status}`);
+                    }
+                } catch (error) {
+                    console.error('Error adding entry:', error);
+                    alert(`Error saving entry: ${error.message}`);
+                }
+                setSaving(false);
+            };
+
+            const deleteEntry = async (id) => {
+                try {
+                    const response = await fetch(`${SUPABASE_URL}/rest/v1/baby_tracker_entries?id=eq.${id}`, {
+                        method: 'DELETE',
+                        headers: {
+                            'apikey': SUPABASE_ANON_KEY,
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                        }
+                    });
+
+                    if (response.ok) {
+                        setEntries(entries.filter(e => e.id !== id));
+                    } else {
+                        alert('Error deleting entry. Please try again.');
+                    }
+                } catch (error) {
+                    console.error('Error deleting entry:', error);
+                    alert('Error deleting entry. Please try again.');
+                }
+            };
+
+            const formatDate = (isoString) => {
+                const date = new Date(isoString);
+                return date.toLocaleDateString('en-US', { 
+                    month: 'short', 
+                    day: 'numeric', 
+                    year: 'numeric' 
+                });
+            };
+
+            const formatTime = (isoString) => {
+                const date = new Date(isoString);
+                return date.toLocaleTimeString('en-US', { 
+                    hour: 'numeric', 
+                    minute: '2-digit',
+                    hour12: true 
+                });
+            };
+
+            const groupByDate = () => {
+                const grouped = {};
+                entries.forEach(entry => {
+                    const date = formatDate(entry.timestamp);
+                    if (!grouped[date]) {
+                        grouped[date] = [];
+                    }
+                    grouped[date].push(entry);
+                });
+                return grouped;
+            };
+
+            const getStats = () => {
+                const today = new Date().toDateString();
+                const todayEntries = entries.filter(e => 
+                    new Date(e.timestamp).toDateString() === today
+                );
+                
+                const solid = todayEntries.filter(e => e.type === 'solid').length;
+                const wet = todayEntries.filter(e => e.type === 'wet').length;
+                const pee = todayEntries.filter(e => e.type === 'pee').length;
+                
+                return { solid, wet, pee, total: todayEntries.length };
+            };
+
+            const stats = getStats();
+            const groupedEntries = groupByDate();
+
+            if (loading) {
+                return (
+                    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 flex items-center justify-center">
+                        <div className="text-center">
+                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-600 mx-auto mb-4"></div>
+                            <p className="text-gray-600">Loading your tracker...</p>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50 p-4">
+                    <div className="max-w-2xl mx-auto">
+                        <div className="bg-white rounded-3xl shadow-lg p-6 mb-6">
+                            <div className="flex items-center justify-between">
+                                <div className="flex-1">
+                                    <h1 className="text-3xl font-bold text-center text-purple-600 mb-2">
+                                        👶 Baby Tracker
+                                    </h1>
+                                    <p className="text-center text-gray-600 text-sm">
+                                        Track your baby's diapers to monitor feeding
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={fetchEntries}
+                                    className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                                    title="Refresh data"
+                                >
+                                    🔄
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+                            <h2 className="text-lg font-semibold text-gray-700 mb-3">Today's Count</h2>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div className="bg-amber-50 rounded-xl p-3 text-center">
+                                    <div className="text-2xl font-bold text-amber-600">{stats.solid}</div>
+                                    <div className="text-xs text-amber-700">Solid Poop</div>
+                                </div>
+                                <div className="bg-yellow-50 rounded-xl p-3 text-center">
+                                    <div className="text-2xl font-bold text-yellow-600">{stats.wet}</div>
+                                    <div className="text-xs text-yellow-700">Wet Poop</div>
+                                </div>
+                                <div className="bg-blue-50 rounded-xl p-3 text-center">
+                                    <div className="text-2xl font-bold text-blue-600">{stats.pee}</div>
+                                    <div className="text-xs text-blue-700">Pee Only</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+                            <h2 className="text-lg font-semibold text-gray-700 mb-4">Log New Entry</h2>
+                            <div className="space-y-3">
+                                <button
+                                    onClick={() => addEntry('solid')}
+                                    disabled={saving}
+                                    className="w-full bg-amber-500 hover:bg-amber-600 text-white font-semibold py-4 px-6 rounded-xl transition-colors text-lg disabled:opacity-50"
+                                >
+                                    {saving ? '⏳ Saving...' : '💩 Solid Poop'}
+                                </button>
+                                <button
+                                    onClick={() => addEntry('wet')}
+                                    disabled={saving}
+                                    className="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-semibold py-4 px-6 rounded-xl transition-colors text-lg disabled:opacity-50"
+                                >
+                                    {saving ? '⏳ Saving...' : '💦 Wet Poop'}
+                                </button>
+                                <button
+                                    onClick={() => addEntry('pee')}
+                                    disabled={saving}
+                                    className="w-full bg-blue-500 hover:bg-blue-600 text-white font-semibold py-4 px-6 rounded-xl transition-colors text-lg disabled:opacity-50"
+                                >
+                                    {saving ? '⏳ Saving...' : '💧 Pee Only'}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+                            <button
+                                onClick={() => setShowLog(!showLog)}
+                                className="w-full bg-purple-500 hover:bg-purple-600 text-white font-semibold py-3 px-6 rounded-xl transition-colors"
+                            >
+                                {showLog ? 'Hide' : 'View'} History ({entries.length} total)
+                            </button>
+                        </div>
+
+                        {showLog && (
+                            <div className="bg-white rounded-2xl shadow-lg p-6">
+                                <h2 className="text-lg font-semibold text-gray-700 mb-4">History</h2>
+                                {entries.length === 0 ? (
+                                    <p className="text-gray-500 text-center py-8">No entries yet. Start tracking!</p>
+                                ) : (
+                                    <div className="space-y-4">
+                                        {Object.entries(groupedEntries).map(([date, dateEntries]) => (
+                                            <div key={date}>
+                                                <h3 className="font-semibold text-gray-700 mb-2 sticky top-0 bg-white py-1">
+                                                    {date}
+                                                </h3>
+                                                <div className="space-y-2">
+                                                    {dateEntries.map(entry => (
+                                                        <div
+                                                            key={entry.id}
+                                                            className={`flex items-center justify-between p-3 rounded-lg ${
+                                                                entry.type === 'solid' ? 'bg-amber-50' :
+                                                                entry.type === 'wet' ? 'bg-yellow-50' : 'bg-blue-50'
+                                                            }`}
+                                                        >
+                                                            <div className="flex items-center gap-3">
+                                                                <span className="text-2xl">
+                                                                    {entry.type === 'solid' ? '💩' : 
+                                                                     entry.type === 'wet' ? '💦' : '💧'}
+                                                                </span>
+                                                                <div>
+                                                                    <div className="font-medium text-gray-800">
+                                                                        {entry.type === 'solid' ? 'Solid Poop' :
+                                                                         entry.type === 'wet' ? 'Wet Poop' : 'Pee Only'}
+                                                                    </div>
+                                                                    <div className="text-sm text-gray-600">
+                                                                        {formatTime(entry.timestamp)}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <button
+                                                                onClick={() => deleteEntry(entry.id)}
+                                                                className="text-red-500 hover:text-red-700 p-2"
+                                                            >
+                                                                🗑️
+                                                            </button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<BabyPoopTracker />, document.getElementById('root'));
+    </script>
+</body>
+</html>
